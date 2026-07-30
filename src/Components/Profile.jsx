@@ -2,12 +2,13 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   User, Mail, GraduationCap, MapPin, Award, Target,
-  Camera, Check, Plus, Key, Code, Terminal,
+  Camera, Check, Plus, Key, Code, Terminal, X,
   Shield, Save, Loader2, AlertCircle, Sparkles, Lock,
   Cpu, Database, CheckCircle2, RefreshCw, Activity
 } from "lucide-react";
 import axios from "axios";
 import Navbar from "./Navbar";
+import { useAuth } from "../context/AuthContext";
 
 // ============================================================================
 // MOCK INITIAL STATE 
@@ -26,6 +27,7 @@ const INITIAL_ACCOUNTS = {
   google: { connected: true, email: "arjun.mehta@domain.io" },
   github: { connected: false, email: null },
   password: { connected: false, lastUpdated: null },
+  leetcode: { connected: false, username: null },
 };
 
 // ============================================================================
@@ -266,57 +268,49 @@ function TelemetryPreview({ profile }) {
 // MAIN COMPONENT
 // ============================================================================
 export default function ProfileSettings() {
+  const { user, refreshUser } = useAuth();
   const [profile, setProfile] = useState(INITIAL_PROFILE);
   const [accounts, setAccounts] = useState(INITIAL_ACCOUNTS);
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
   const fileInputRef = useRef(null);
 
+  // LeetCode Modal State
+  const [showLeetCodeModal, setShowLeetCodeModal] = useState(false);
+  const [leetCodeInput, setLeetCodeInput] = useState("");
+  const [isConnectingLeetCode, setIsConnectingLeetCode] = useState(false);
+  const [leetCodeError, setLeetCodeError] = useState("");
+
   useEffect(() => {
-    const fetchProfile = async () => {
-      try {
-        const response = await axios.get("http://localhost:5000/user/profile", {
-          withCredentials: true,
-        });
+    if (user) {
+      setProfile({
+        fullName: user.fullName || "",
+        email: user.email || "",
+        university: user.university || "",
+        campusLocation: user.location || "", 
+        cgpa: user.cgpa || "",
+        targetRole: user.targetRole || "",
+        avatarUrl: user.profilePicture || null,
+      });
 
-        if (response.data.success) {
-          const userData = response.data.data;
-          
-          // Map backend data to our frontend state structure
-          setProfile({
-            fullName: userData.fullName || "",
-            email: userData.email || "",
-            university: userData.university || "",
-            campusLocation: userData.location || "", // Map backend 'location' to frontend 'campusLocation'
-            cgpa: userData.cgpa || "",
-            targetRole: userData.targetRole || "",
-            avatarUrl: userData.profilePicture || null,
-          });
-
-          // Optional: Update accounts state based on Google/Github IDs if they exist in your Schema
-          setAccounts(prev => ({
-            ...prev,
-            google: { 
-               connected: !!userData.googleId, 
-               email: userData.googleId ? userData.email : null 
-            },
-            github: { 
-               connected: !!userData.githubId, 
-               email: null // Unless you store github email separately
-            }
-          }));
+      setAccounts(prev => ({
+        ...prev,
+        google: { 
+           connected: !!user.googleId, 
+           email: user.googleId ? user.email : null 
+        },
+        github: { 
+           connected: !!user.githubId, 
+           email: null 
+        },
+        leetcode: {
+           connected: !!user.leetcodeUsername,
+           username: user.leetcodeUsername || null
         }
-      } catch (error) {
-        console.error("Error fetching profile:", error);
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    fetchProfile();
-  }, []); // Empty dependency array means this runs once on mount
+      }));
+    }
+  }, [user]); 
 
   // Check if profile has been modified
   const isDirty = useMemo(() => {
@@ -355,6 +349,7 @@ export default function ProfileSettings() {
       // 3. Handle success
       if (response.data.success) {
         setSaveSuccess(true);
+        if (refreshUser) refreshUser();
         // Auto-hide success message after 3 seconds
         setTimeout(() => setSaveSuccess(false), 3000);
       }
@@ -429,6 +424,7 @@ export default function ProfileSettings() {
           ...prev,
           avatarUrl: backendResponse.data.profilePicture,
         }));
+        if (refreshUser) refreshUser();
       }
     } catch (error) {
       console.error("Failed to upload avatar:", error);
@@ -443,10 +439,35 @@ export default function ProfileSettings() {
   };
 
   const connectGithub = () => {
-    setAccounts((prev) => ({
-      ...prev,
-      github: { connected: true, email: "arjun.mehta@github.io" },
-    }));
+    alert("Initiating GitHub OAuth flow...");
+    setAccounts((p) => ({ ...p, github: { connected: true, email: profile.email } }));
+  };
+
+  const connectLeetCode = async () => {
+    setLeetCodeError("");
+    if (!leetCodeInput.trim()) {
+      setLeetCodeError("Username is required");
+      return;
+    }
+    setIsConnectingLeetCode(true);
+
+    try {
+      const res = await axios.post(
+        "http://localhost:5000/user/leetcode",
+        { leetcodeUsername: leetCodeInput.trim() },
+        { withCredentials: true }
+      );
+      if (res.data.success) {
+        setAccounts((p) => ({ ...p, leetcode: { connected: true, username: leetCodeInput.trim() } }));
+        await refreshUser(); // Update context
+        setShowLeetCodeModal(false);
+        setLeetCodeInput("");
+      }
+    } catch (error) {
+      setLeetCodeError(error.response?.data?.message || "Failed to verify LeetCode profile.");
+    } finally {
+      setIsConnectingLeetCode(false);
+    }
   };
 
   const addPassword = () => {
@@ -456,24 +477,106 @@ export default function ProfileSettings() {
     }));
   };
 
-  // If we are currently loading the profile from backend, we can show a loader (Optional)
-  if (isLoading) {
-    return (
-      <div className="min-h-screen bg-[#09090b] flex items-center justify-center">
-         <div className="flex flex-col items-center gap-4 text-emerald-400">
-             <Loader2 size={32} className="animate-spin" />
-             <span className="font-mono text-sm tracking-widest">FETCHING_TELEMETRY...</span>
-         </div>
-      </div>
-    );
-  }
+
 
   return (
-    <div className="min-h-screen bg-[#09090b] text-white font-sans pb-24 relative overflow-x-hidden selection:bg-emerald-500/30 selection:text-emerald-200">
-      
-      {/* NAVBAR AT THE TOP */}
+    <div className="min-h-screen bg-black text-white selection:bg-emerald-500/30 selection:text-emerald-200">
       <Navbar />
 
+      {/* ====================================================================
+          LEETCODE CONNECTION MODAL
+      ==================================================================== */}
+      <AnimatePresence>
+        {showLeetCodeModal && (
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+            {/* Backdrop */}
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              className="absolute inset-0 bg-black/80 backdrop-blur-sm"
+              onClick={() => !isConnectingLeetCode && setShowLeetCodeModal(false)}
+            />
+            
+            {/* Modal Box */}
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 10 }}
+              transition={{ type: "spring", damping: 25, stiffness: 300 }}
+              className="relative w-full max-w-md bg-[#09090b] border border-white/[0.1] rounded-2xl p-6 shadow-[0_0_60px_rgba(16,185,129,0.1)] overflow-hidden"
+            >
+              <div className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-emerald-500/50 to-transparent" />
+              
+              <button 
+                onClick={() => !isConnectingLeetCode && setShowLeetCodeModal(false)}
+                className="absolute top-4 right-4 p-1.5 rounded-lg text-white/40 hover:text-white hover:bg-white/[0.05] transition-colors"
+              >
+                <X size={16} />
+              </button>
+
+              <div className="flex items-center gap-3 mb-6">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
+                  <Terminal size={20} />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-white tracking-tight">Connect LeetCode</h3>
+                  <p className="text-xs text-white/50">Verify algorithmic telemetry</p>
+                </div>
+              </div>
+
+              <div className="space-y-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-white/70 ml-1">Username</label>
+                  <div className="relative">
+                    <input
+                      type="text"
+                      value={leetCodeInput}
+                      onChange={(e) => setLeetCodeInput(e.target.value)}
+                      placeholder="e.g. neetcode"
+                      className="w-full bg-white/[0.03] border border-white/[0.08] rounded-xl px-4 py-3 text-sm text-white placeholder-white/20 focus:outline-none focus:border-emerald-500/50 focus:bg-white/[0.05] transition-all"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') connectLeetCode();
+                      }}
+                    />
+                  </div>
+                  {leetCodeError && (
+                    <div className="flex items-center gap-1.5 mt-2 text-red-400/90 text-xs ml-1">
+                      <AlertCircle size={12} />
+                      {leetCodeError}
+                    </div>
+                  )}
+                </div>
+
+                <div className="pt-2 flex justify-end gap-3">
+                  <button
+                    onClick={() => setShowLeetCodeModal(false)}
+                    className="px-4 py-2.5 rounded-xl text-sm font-medium text-white/50 hover:text-white hover:bg-white/[0.05] transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={connectLeetCode}
+                    disabled={isConnectingLeetCode || !leetCodeInput.trim()}
+                    className="px-5 py-2.5 rounded-xl text-sm font-bold bg-emerald-500 text-black hover:bg-emerald-400 disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center gap-2 shadow-[0_0_20px_rgba(16,185,129,0.2)] hover:shadow-[0_0_30px_rgba(16,185,129,0.4)]"
+                  >
+                    {isConnectingLeetCode ? (
+                      <>
+                        <Loader2 size={16} className="animate-spin" />
+                        Verifying...
+                      </>
+                    ) : (
+                      "Connect Account"
+                    )}
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+      
       {/* Ambient background glow */}
       <div className="fixed top-0 left-1/4 w-[500px] h-[500px] bg-emerald-500/5 blur-[120px] rounded-full pointer-events-none" />
       <div className="fixed bottom-0 right-1/4 w-[400px] h-[400px] bg-cyan-500/5 blur-[100px] rounded-full pointer-events-none" />
@@ -690,6 +793,19 @@ export default function ProfileSettings() {
                   actionLabel="Add Password"
                   onAction={addPassword}
                   variant="emerald"
+                />
+
+                <ConnectedAccountRow
+                  icon={Terminal}
+                  title="LeetCode"
+                  desc={
+                    accounts.leetcode.connected
+                      ? `Username: ${accounts.leetcode.username}`
+                      : "Required for live algorithmic telemetry verification"
+                  }
+                  status={accounts.leetcode.connected ? "connected" : "disconnected"}
+                  actionLabel="Link Account"
+                  onAction={() => setShowLeetCodeModal(true)}
                 />
               </div>
             </div>

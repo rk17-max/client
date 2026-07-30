@@ -1,27 +1,28 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useNavigate } from "react-router-dom";
-import { LayoutDashboard, Grid2X2, Brain, Activity, User, LogOut, ChevronDown, Bell } from "lucide-react";
+import { LayoutDashboard, Grid2X2, Brain, Activity, User, LogOut, ChevronDown, Bell, Trophy, ClipboardList, Video, Briefcase, FileText } from "lucide-react";
+import { useAuth } from "../context/AuthContext";
 
 // ─────────────────────────────────────────────────────────
 // STATIC CONFIG
 // ─────────────────────────────────────────────────────────
 
 const NAV_LINKS = [
-  { label: "Dashboard",    icon: LayoutDashboard },
-  { label: "Skill Matrix", icon: Grid2X2         },
-  { label: "Bar-Raiser AI",icon: Brain           },
-  { label: "Telemetry",    icon: Activity        },
+  { label: "Dashboard",    icon: LayoutDashboard, path: "/Dashboard" },
+  { label: "Jobs",         icon: Briefcase,       path: "/jobs"      },
+  { label: "Bar-Raiser AI",icon: Brain,           path: "/ai"        },
+  { label: "Interviews",   icon: Video,           path: "/interviews"},
 ];
 
-// Mock data for the current user session
-const OPERATOR = {
-  name:    "Arjun Mehta",
-  role:    "SDE-2 Track",
-  score:   65,
-  avatar:  null, // swap with an img src string to use a real avatar
-  notifs:  2,
-};
+const MORE_LINKS = [
+  { label: "Skill Matrix", icon: Grid2X2,         path: "/matrix"    },
+  { label: "Prep Tracker", icon: Trophy,          path: "/tracker"   },
+  { label: "Assignments",  icon: ClipboardList,   path: "/assignments"},
+  { label: "Resume Upload",icon: FileText,        path: "/resume"    },
+];
+
+// Remove static OPERATOR mock object
 
 // Score → color ramp for the Readiness Badge
 function scoreColor(s) {
@@ -167,7 +168,7 @@ function ProfileChip({ operator, onLogout }) {
               {/* menu items */}
               <div className="py-1">
                 {[
-                  { label: "Profile Settings", onClick: () => {} },
+                  { label: "Profile Settings", onClick: () => navigate("/Profile") },
                   { label: "API Keys",         onClick: () => {} },
                   { label: "Documentation",    onClick: () => {} },
                 ].map(item => (
@@ -209,7 +210,7 @@ function NavLink({ link, active, onClick }) {
 
   return (
     <motion.button
-      onClick={() => onClick(link.label)}
+      onClick={() => onClick(link)}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
       className="relative flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[13px] font-semibold transition-colors duration-200 outline-none select-none cursor-pointer"
@@ -298,12 +299,24 @@ function NavLink({ link, active, onClick }) {
 export default function Navbar() {
   const [activeTab, setActiveTab] = useState("Dashboard");
   const navigate = useNavigate();
+  const { user, logout } = useAuth();
 
-  const handleLogout = () => {
-    // 1. In the future, you can hit your backend logout route here to clear the HttpOnly cookie:
-    // await axios.post("http://localhost:5000/api/v1/auth/logout", {}, { withCredentials: true });
-    
-    // 2. Redirect to the login page
+  const operator = user ? {
+    name: user.fullName || "Operator",
+    role: user.targetRole || "Undefined Track",
+    score: 65, // Mock score for now
+    avatar: user.profilePicture || null,
+    notifs: 2, // Mock notifications
+  } : {
+    name: "Loading...",
+    role: "Syncing Vector...",
+    score: 0,
+    avatar: null,
+    notifs: 0,
+  };
+
+  const handleLogout = async () => {
+    if (logout) await logout();
     navigate("/login");
   };
 
@@ -360,26 +373,56 @@ export default function Navbar() {
         </div>
 
         {/* ── CENTER: NAV LINKS ── */}
-        <nav className="hidden md:flex items-center gap-1">
+        <nav className="hidden md:flex items-center gap-1 relative">
           {NAV_LINKS.map(link => (
             <NavLink
               key={link.label}
               link={link}
               active={activeTab}
-              onClick={setActiveTab}
+              onClick={(clickedLink) => {
+                setActiveTab(clickedLink.label);
+                if (clickedLink.path) navigate(clickedLink.path);
+              }}
             />
           ))}
+
+          {/* MORE DROPDOWN */}
+          <div className="relative group">
+            <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-zinc-400 hover:text-white hover:bg-white/[0.04] transition-colors cursor-pointer">
+              <Activity className="w-4 h-4" />
+              <span>More Tools</span>
+              <ChevronDown className="w-3 h-3 opacity-50" />
+            </button>
+            <div className="absolute top-full right-0 mt-2 w-48 py-2 bg-[#09090b] border border-white/[0.08] rounded-xl shadow-xl opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 z-50">
+              {MORE_LINKS.map(link => {
+                const Icon = link.icon;
+                return (
+                  <div
+                    key={link.label}
+                    onClick={() => {
+                      setActiveTab(link.label);
+                      if (link.path) navigate(link.path);
+                    }}
+                    className="flex items-center gap-2.5 px-4 py-2 text-sm text-zinc-400 hover:text-emerald-400 hover:bg-emerald-400/10 cursor-pointer transition-colors"
+                  >
+                    <Icon className="w-4 h-4" />
+                    {link.label}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         </nav>
 
         {/* ── RIGHT: OPERATOR STATUS ── */}
         <div className="flex items-center gap-2.5 flex-shrink-0">
-          <ReadinessBadge score={OPERATOR.score} />
+          <ReadinessBadge score={operator.score} />
 
           <div className="w-px h-4 bg-white/[0.07] hidden sm:block" />
 
-          <NotifBell count={OPERATOR.notifs} />
+          <NotifBell count={operator.notifs} />
 
-          <ProfileChip operator={OPERATOR} onLogout={handleLogout} />
+          <ProfileChip operator={operator} onLogout={handleLogout} />
         </div>
       </div>
 
@@ -398,7 +441,21 @@ export default function Navbar() {
             key={link.label}
             link={link}
             active={activeTab}
-            onClick={setActiveTab}
+            onClick={(clickedLink) => {
+              setActiveTab(clickedLink.label);
+              if (clickedLink.path) navigate(clickedLink.path);
+            }}
+          />
+        ))}
+        {MORE_LINKS.map(link => (
+          <NavLink
+            key={link.label}
+            link={link}
+            active={activeTab}
+            onClick={(clickedLink) => {
+              setActiveTab(clickedLink.label);
+              if (clickedLink.path) navigate(clickedLink.path);
+            }}
           />
         ))}
       </div>
